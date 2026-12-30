@@ -6,7 +6,6 @@ final class Backlight {
     static let slowestFadeMs = 65_535
 
     private typealias GetF = @convention(c) (AnyObject, Selector, UInt64) -> Float
-    private typealias GetD = @convention(c) (AnyObject, Selector, UInt64) -> Double
     private typealias SetFade = @convention(c) (AnyObject, Selector, Float, Int32, Bool, UInt64) -> Bool
     private typealias GetB = @convention(c) (AnyObject, Selector, UInt64) -> Bool
     private typealias SetB = @convention(c) (AnyObject, Selector, Bool, UInt64) -> Bool
@@ -15,14 +14,14 @@ final class Backlight {
     private let keyboard: UInt64
     private let getBrightness: GetF
     private let setFade: SetFade
-    private let getIdleDimTime: GetD
+    private let getDimmed: GetB
     private let pwm: io_service_t
     private let rootDomain: io_service_t
     private(set) var lastTarget: Float = 0
 
     private let selBrightness = NSSelectorFromString("brightnessForKeyboard:")
     private let selFade = NSSelectorFromString("setBrightness:fadeSpeed:commit:forKeyboard:")
-    private let selIdleDimTime = NSSelectorFromString("idleDimTimeForKeyboard:")
+    private let selDimmed = NSSelectorFromString("isBacklightDimmedOnKeyboard:")
     private let selAutoEnabled = NSSelectorFromString("isAutoBrightnessEnabledForKeyboard:")
     private let selEnableAuto = NSSelectorFromString("enableAutoBrightness:forKeyboard:")
 
@@ -35,7 +34,7 @@ final class Backlight {
                 .takeRetainedValue() as? [NSNumber],
               let first = ids.first,
               client.responds(to: selBrightness), client.responds(to: selFade),
-              client.responds(to: selIdleDimTime) else { return nil }
+              client.responds(to: selDimmed) else { return nil }
         let pwm = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceNameMatching("kbd-backlight"))
         guard pwm != 0 else { return nil }
 
@@ -43,7 +42,7 @@ final class Backlight {
         self.keyboard = first.uint64Value
         self.getBrightness = unsafeBitCast(client.method(for: selBrightness), to: GetF.self)
         self.setFade = unsafeBitCast(client.method(for: selFade), to: SetFade.self)
-        self.getIdleDimTime = unsafeBitCast(client.method(for: selIdleDimTime), to: GetD.self)
+        self.getDimmed = unsafeBitCast(client.method(for: selDimmed), to: GetB.self)
         self.pwm = pwm
         self.rootDomain = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceNameMatching("IOPMrootDomain"))
         self.lastTarget = brightness
@@ -74,15 +73,8 @@ final class Backlight {
         return high
     }
 
-    var isIdleDimmed: Bool {
-        let hid = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
-        defer { IOObjectRelease(hid) }
-        guard hid != 0,
-              let ns = IORegistryEntryCreateCFProperty(hid, "HIDIdleTime" as CFString, kCFAllocatorDefault, 0)?
-                .takeRetainedValue() as? NSNumber else { return false }
-        let dimAfter = getIdleDimTime(client, selIdleDimTime, keyboard)
-        return dimAfter > 0 && ns.doubleValue / 1e9 >= dimAfter - 1
-    }
+    // HIDIdleTime cannot stand in for this: the keys can stay dimmed while it reads near zero.
+    var isIdleDimmed: Bool { getDimmed(client, selDimmed, keyboard) }
 
     var isLidClosed: Bool {
         rootDomain != 0 && (IORegistryEntryCreateCFProperty(rootDomain, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?

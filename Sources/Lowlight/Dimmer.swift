@@ -211,7 +211,7 @@ final class Dimmer {
         timer = nil
         guard case .sub(let step) = setting else { return }
 
-        if backlight.isLidClosed {
+        if backlight.isLidClosed || backlight.isIdleDimmed {
             offSince = nil
             motion = .fastUp
             schedule(0.5)
@@ -225,11 +225,7 @@ final class Dimmer {
         }
 
         guard let d = backlight.duty else {
-            if backlight.isIdleDimmed {
-                offSince = nil
-                if motion != .fastUp { motion = .none }
-                schedule(0.5)
-            } else if motion == .fastDown || motion == .fastUp {
+            if motion == .fastDown || motion == .fastUp {
                 fade(.fastUp, to: Backlight.floorBrightness, ms: 1_000)
                 schedule(0.1)
             } else if let since = offSince, Date().timeIntervalSince(since) > 1 {
