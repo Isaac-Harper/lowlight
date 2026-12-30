@@ -164,7 +164,8 @@ final class Dimmer {
             timer?.invalidate()
             timer = nil
         } else {
-            motion = .none
+            // The slow fade can run out during sleep, so an LED found off on wake is not a user Off.
+            motion = .fastUp
             schedule(0.5)
         }
     }
@@ -226,7 +227,7 @@ final class Dimmer {
         guard let d = backlight.duty else {
             if backlight.isIdleDimmed {
                 offSince = nil
-                motion = .none
+                if motion != .fastUp { motion = .none }
                 schedule(0.5)
             } else if motion == .fastDown || motion == .fastUp {
                 fade(.fastUp, to: Backlight.floorBrightness, ms: 1_000)
